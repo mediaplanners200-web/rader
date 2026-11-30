@@ -64,6 +64,7 @@ const KWG = ['Worst','Bad','Normal','Good','Great'];
 const CH = R.channels; const byH = {}; CH.forEach(c => byH[c.h] = c);
 const OURS = R.ours; OURS.c = 'ours'; byH[OURS.h] = OURS;
 const V = R.v; // id -> {t,o,vc,pd,a,len,h,cn,kw,g,src}
+(R.recHist || []).forEach(h => Object.entries(h.vv || {}).forEach(([id, x]) => { if (!V[id]) V[id] = Object.assign({kw: [], hx: 1}, x); })); // 지난 제안의 레퍼런스 영상(이번 주 수집에 없는 것)
 const KW = {}; (R.kw||[]).forEach(k => KW[k.k] = k);
 Object.entries(V).forEach(([id, v]) => {
   v.id = id; v.short = v.len === -1 || v.len === 'S' || (v.len > 0 && v.len <= 70 && /#shorts|#쇼츠/i.test(v.t||''));
@@ -277,7 +278,7 @@ $('chNew').addEventListener('change', e => { cs.young = e.target.checked; render
 document.querySelectorAll('#v-channels th.sortable').forEach(th => th.addEventListener('click', () => { if (cs.k === th.dataset.k) cs.dir *= -1; else { cs.k = th.dataset.k; cs.dir = -1; } renderCh(); }));
 
 // ---------- videos ----------
-const VIDS = Object.values(V).filter(v => v.t);
+const VIDS = Object.values(V).filter(v => v.t && !v.hx);
 $('vDesc').textContent = `벤치마킹 채널 ${CH.length}곳과 유튜브 검색에서 찾은 국내·해외 영상 ${VIDS.length.toLocaleString('ko-KR')}개입니다. 해외 영상은 한국어 번역 제목 아래 원제를 회색으로 표시합니다. ＋ 수집을 누르면 수집한 영상 탭에 모입니다.`;
 const vs = {q:'', cat:'all', form:'all', range:'92', from:'', to:'', pb:false, bs:false, k:'vc', dir:-1, lim:50};
 const dayOf = s => { if (!s) return null; const [y,m,d] = s.split('-').map(Number); return Math.round((TODAY - new Date(y,m-1,d)) / 864e5); };
@@ -334,7 +335,7 @@ function dirInit(){
   ph.insertAdjacentHTML('afterend', `<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span class="seg" id="recMode"><button data-v="topic" aria-pressed="true">콘텐츠 주제 벤치마킹 제안</button><button data-v="dir" aria-pressed="false">연출 주제 벤치마킹 제안</button></span><span class="sub" id="recModeHint" style="display:inline"></span></div><div id="dirList" class="view" hidden></div>`);
   const d0 = $('recDesc').innerHTML;
   segBind('recMode', v => { recMode = v; const dir = v === 'dir';
-    $('recList').hidden = dir; $('recFoot').closest('.card').hidden = dir; $('dirList').hidden = !dir;
+    $('recList').hidden = dir; if ($('recWeek')) $('recWeek').hidden = dir; $('recFoot').closest('.card').hidden = dir; $('dirList').hidden = !dir;
     $('recDesc').innerHTML = dir ? '급성장했거나 이미 큰 성형외과·피부과·전문직 채널들이 <b>요즘 실제로 쓰는 촬영 구도와 연출 형식</b>을 장면 캡처와 함께 정리했습니다. 캡처를 누르면 그 장면부터 재생됩니다.' : d0;
     if (dir) dirLoad(); try { localStorage.setItem(NS + 'xr-recmode', v); } catch(e) {} });
   try { if (localStorage.getItem(NS + 'xr-recmode') === 'dir') $('recMode').querySelector('[data-v="dir"]').click(); } catch(e) {}
@@ -364,8 +365,21 @@ function renderDir(){
     </div>`; }).join('') + (D.foot ? `<div class="card" style="padding:16px 18px"><div class="foot">${D.foot}</div></div>` : '');
   paintThumbs();
 }
+// ---------- 지난 주 벤치마킹 제안 (R.recHist: 최신 주가 앞) ----------
+let recWeek = '';
+const wkLab = d => { const p = String(d||'').split('-').map(Number); return p.length === 3 ? p[1] + '월 ' + p[2] + '일' : d; };
+function recWeekBar(){
+  const H = R.recHist || []; if (!H.length || !$('recList')) return;
+  let el = $('recWeek');
+  if (!el) { el = document.createElement('div'); el.id = 'recWeek'; el.style.cssText = 'display:flex;gap:10px;align-items:center;flex-wrap:wrap'; $('recList').before(el); }
+  const opts = [['', '이번 주 (' + wkLab(R.updated) + ')']].concat(H.map(h => [h.w, wkLab(h.w) + ' 제안']));
+  el.innerHTML = `<span class="seg">${opts.map(o => `<button type="button" data-rw="${esc(o[0])}" aria-pressed="${o[0] === recWeek}">${esc(o[1])}</button>`).join('')}</span><span class="sub" style="display:inline">${recWeek ? wkLab(recWeek) + ' 주에 올렸던 제안입니다. 점수·조회수는 그 주 기준이고, 레퍼런스 영상 조회수는 마지막으로 수집된 숫자입니다.' : '지난주·지지난주 제안도 버튼을 눌러 다시 볼 수 있습니다.'}</span>`;
+  el.querySelectorAll('[data-rw]').forEach(b => b.onclick = () => { recWeek = b.dataset.rw; renderRecs(); window.scrollTo({top: 0}); });
+}
+function curRecs(){ if (!recWeek) return R.recs || []; const h = (R.recHist || []).find(x => x.w === recWeek); return h ? (h.recs || []) : (R.recs || []); }
 function renderRecs(){
-  $('recList').innerHTML = (R.recs||[]).map((r, i) => { const ids = (r.ids||[]).filter(id => V[id]);
+  recWeekBar();
+  $('recList').innerHTML = curRecs().map((r, i) => { const ids = (r.ids||[]).filter(id => V[id]);
         return `<div class="card rec">
       <div class="rec-h"><div><div class="rank">추천 ${i+1}순위 · <span class="badge ${r.npb && r.nbs ? 'b-hot' : r.npb ? 'b-star' : 'b-bs'}">${esc(r.kind||'')}</span> <span class="sub" style="display:inline">점수 ${r.score} · 우선 벤치마킹 ${r.npb}편 · 베스트셀러 ${r.nbs}편</span></div><h3>${esc(r.t)}</h3></div><div style="display:flex;gap:6px;flex-wrap:wrap">${(r.kw||[]).map(k => { const K = KW[k]; return K ? `<button class="kwchip g${K.grade}" data-kw="${esc(k)}">#${esc(k)} <b>${KWG[K.grade]}</b></button>` : ''; }).join('')}</div></div>
       <p style="margin:0;color:var(--ink2);font-size:14px;line-height:1.65">${esc(r.why)}</p>
